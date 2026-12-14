@@ -9,12 +9,15 @@ public sealed class TrayApp : ApplicationContext
     readonly Win32WindowApi _api = new();
     readonly PinManager _pins;
     readonly HotkeyManager _hotkey = new();
+    readonly BorderOverlayManager _overlays;
     readonly NotifyIcon _tray;
     readonly System.Windows.Forms.Timer _janitor = new() { Interval = 1000 };
 
     public TrayApp()
     {
         _pins = new PinManager(_api);
+        _overlays = new BorderOverlayManager(_settings);
+        _pins.Changed += () => _overlays.Sync(_pins.Pinned);
         var menu = new ContextMenuStrip();
         menu.Opening += (_, _) => BuildMenu(menu);
         using var iconStream = typeof(TrayApp).Assembly.GetManifestResourceStream("PinMe.Assets.pinme.ico")!;
@@ -52,6 +55,8 @@ public sealed class TrayApp : ApplicationContext
         m.Items.Add(list);
         m.Items.Add("Select window on screen…", null, (_, _) => PickFromScreen());
         m.Items.Add(new ToolStripSeparator());
+        m.Items.Add(new ToolStripMenuItem("Show border on pinned windows", null, (_, _) =>
+            { _settings.BorderEnabled = !_settings.BorderEnabled; _settings.Save(); _overlays.Sync(_pins.Pinned); }) { Checked = _settings.BorderEnabled });
         m.Items.Add(new ToolStripMenuItem("Start with Windows", null, (_, _) => SetAutostart(!AutostartOn())) { Checked = AutostartOn() });
         m.Items.Add("Exit", null, (_, _) => ExitThread());
     }
@@ -104,6 +109,7 @@ public sealed class TrayApp : ApplicationContext
     {
         _janitor.Stop();
         _pins.UnpinAll(); // requirement 6
+        _overlays.Dispose();
         _hotkey.Dispose();
         _tray.Visible = false; _tray.Dispose();
         base.ExitThreadCore();
