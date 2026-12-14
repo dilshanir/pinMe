@@ -9,7 +9,8 @@ No installer, no .NET needed. Windows SmartScreen may warn because the exe is un
 ## Use
 1. Click the window you want on top.
 2. Press **Ctrl+Alt+T**. A balloon says `Pinned: <title>`. Press again to unpin.
-3. Right-click the tray icon → Exit (this unpins everything PinMe pinned).
+3. Right-click the tray icon for the menu: pinned windows (click to unpin), **Pin a window**, **Select window on screen…**, **Settings…**, **Start with Windows**, **Exit** (Exit unpins everything PinMe pinned).
+4. **Settings…** (or double-click the tray icon): click the hotkey box and press a new shortcut, choose the border colour and thickness, turn the border on or off.
 
 Windows running as administrator can't be pinned unless PinMe is also run as administrator; PinMe tells you when this happens.
 

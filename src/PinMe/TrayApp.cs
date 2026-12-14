@@ -1,10 +1,7 @@
-using Microsoft.Win32;
-
 namespace PinMe;
 
 public sealed class TrayApp : ApplicationContext
 {
-    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     readonly Settings _settings = Settings.Load();
     readonly Win32WindowApi _api = new();
     readonly PinManager _pins;
@@ -12,6 +9,7 @@ public sealed class TrayApp : ApplicationContext
     readonly BorderOverlayManager _overlays;
     readonly NotifyIcon _tray;
     readonly System.Windows.Forms.Timer _janitor = new() { Interval = 1000 };
+    SettingsForm? _settingsForm;
 
     public TrayApp()
     {
@@ -22,6 +20,7 @@ public sealed class TrayApp : ApplicationContext
         menu.Opening += (_, _) => BuildMenu(menu);
         using var iconStream = typeof(TrayApp).Assembly.GetManifestResourceStream("PinMe.Assets.pinme.ico")!;
         _tray = new NotifyIcon { Icon = new Icon(iconStream, SystemInformation.SmallIconSize), Text = "PinMe", ContextMenuStrip = menu, Visible = true };
+        _tray.DoubleClick += (_, _) => OpenSettings();
 
         _janitor.Tick += (_, _) => _pins.Prune(); // forget pinned windows that were closed
         _janitor.Start();
@@ -29,11 +28,45 @@ public sealed class TrayApp : ApplicationContext
         _hotkey.Pressed += () => Report(_pins.ToggleForeground());
         int err = _hotkey.Register(_settings.HotkeyModifiers, _settings.HotkeyKey);
         if (err != 0)
+        {
             Balloon("Hotkey unavailable", err == NativeMethods.ERROR_HOTKEY_ALREADY_REGISTERED
-                ? $"{_settings.HotkeyText()} is already used by another program."
+                ? $"{_settings.HotkeyText()} is already used by another program. Pick another one."
                 : $"Could not register {_settings.HotkeyText()} (error {err}).", ToolTipIcon.Error);
+            EventHandler? once = null; // open Settings once the message loop is running
+            once = (_, _) => { Application.Idle -= once; OpenSettings(); };
+            Application.Idle += once;
+        }
         else
             Balloon("PinMe is running", $"Press {_settings.HotkeyText()} to pin the active window.", ToolTipIcon.Info);
+    }
+
+    void OpenSettings()
+    {
+        if (_settingsForm is { IsDisposed: false }) { _settingsForm.Activate(); return; }
+        _settingsForm = new SettingsForm(_settings, _tray.Icon!, ApplySettings);
+        _settingsForm.Show();
+        _settingsForm.Activate();
+    }
+
+    /// <summary>Applies a draft. Returns an error message, or null when saved.</summary>
+    string? ApplySettings(Settings d)
+    {
+        if (d.HotkeyModifiers != _settings.HotkeyModifiers || d.HotkeyKey != _settings.HotkeyKey || !_hotkey.IsRegistered)
+        {
+            int err = _hotkey.Register(d.HotkeyModifiers, d.HotkeyKey);
+            if (err != 0)
+            {
+                _hotkey.Register(_settings.HotkeyModifiers, _settings.HotkeyKey); // keep the old one working
+                return err == NativeMethods.ERROR_HOTKEY_ALREADY_REGISTERED
+                    ? $"{d.HotkeyText()} is already used by another program. Choose a different shortcut."
+                    : $"Could not register {d.HotkeyText()} (error {err}).";
+            }
+        }
+        _settings.HotkeyModifiers = d.HotkeyModifiers; _settings.HotkeyKey = d.HotkeyKey;
+        _settings.BorderEnabled = d.BorderEnabled; _settings.BorderColor = d.BorderColor; _settings.BorderThickness = d.BorderThickness;
+        _settings.Save();
+        _overlays.Sync(_pins.Pinned); // repaints with new colour/thickness
+        return null;
     }
 
     void BuildMenu(ContextMenuStrip m)
@@ -55,9 +88,12 @@ public sealed class TrayApp : ApplicationContext
         m.Items.Add(list);
         m.Items.Add("Select window on screen…", null, (_, _) => PickFromScreen());
         m.Items.Add(new ToolStripSeparator());
-        m.Items.Add(new ToolStripMenuItem("Show border on pinned windows", null, (_, _) =>
-            { _settings.BorderEnabled = !_settings.BorderEnabled; _settings.Save(); _overlays.Sync(_pins.Pinned); }) { Checked = _settings.BorderEnabled });
-        m.Items.Add(new ToolStripMenuItem("Start with Windows", null, (_, _) => SetAutostart(!AutostartOn())) { Checked = AutostartOn() });
+        m.Items.Add("Settings…", null, (_, _) => OpenSettings());
+        m.Items.Add(new ToolStripMenuItem("Start with Windows", null, (_, _) =>
+        {
+            var err = Autostart.Set(!Autostart.IsOn());
+            if (err != null) Balloon("PinMe", "Could not change startup setting: " + err, ToolTipIcon.Warning);
+        }) { Checked = Autostart.IsOn() });
         m.Items.Add("Exit", null, (_, _) => ExitThread());
     }
 
@@ -82,21 +118,6 @@ public sealed class TrayApp : ApplicationContext
         }
     }
 
-    static bool AutostartOn()
-    {
-        try { using var k = Registry.CurrentUser.OpenSubKey(RunKey); return k?.GetValue("PinMe") != null; } catch { return false; }
-    }
-
-    void SetAutostart(bool on)
-    {
-        try
-        {
-            using var k = Registry.CurrentUser.CreateSubKey(RunKey);
-            if (on) k.SetValue("PinMe", $"\"{Environment.ProcessPath}\""); else k.DeleteValue("PinMe", false);
-        }
-        catch (Exception ex) { Balloon("PinMe", "Could not change startup setting: " + ex.Message, ToolTipIcon.Warning); }
-    }
-
     void Balloon(string title, string text, ToolTipIcon icon)
     {
         _tray.BalloonTipTitle = title; _tray.BalloonTipText = text; _tray.BalloonTipIcon = icon;
@@ -108,6 +129,7 @@ public sealed class TrayApp : ApplicationContext
     protected override void ExitThreadCore()
     {
         _janitor.Stop();
+        _settingsForm?.Close();
         _pins.UnpinAll(); // requirement 6
         _overlays.Dispose();
         _hotkey.Dispose();
