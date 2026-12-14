@@ -7,6 +7,16 @@ public sealed class Settings
     public uint HotkeyModifiers { get; set; } = NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT;
     public uint HotkeyKey { get; set; } = (uint)Keys.T;
 
+    public bool BorderEnabled { get; set; } = true;
+    public string BorderColor { get; set; } = "#FFB020";
+    public int BorderThickness { get; set; } = 3; // device-independent px
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Color BorderColorValue
+    {
+        get { try { return ColorTranslator.FromHtml(BorderColor); } catch { return Color.Orange; } }
+    }
+
     static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PinMe");
     static string FilePath => Path.Combine(Dir, "settings.json");
 
