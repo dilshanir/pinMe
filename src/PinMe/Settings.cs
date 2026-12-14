@@ -43,3 +43,26 @@ public sealed class Settings
         return string.Join("+", parts);
     }
 }
+
+/// <summary>Start-with-Windows via the per-user Run key (the registry is the source of truth).</summary>
+public static class Autostart
+{
+    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+    public static bool IsOn()
+    {
+        try { using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey); return k?.GetValue("PinMe") != null; } catch { return false; }
+    }
+
+    /// <summary>Returns an error message, or null on success.</summary>
+    public static string? Set(bool on)
+    {
+        try
+        {
+            using var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKey);
+            if (on) k.SetValue("PinMe", $"\"{Environment.ProcessPath}\""); else k.DeleteValue("PinMe", false);
+            return null;
+        }
+        catch (Exception ex) { return ex.Message; }
+    }
+}

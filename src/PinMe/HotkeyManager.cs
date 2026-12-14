@@ -7,6 +7,7 @@ public sealed class HotkeyManager : NativeWindow, IDisposable
 {
     const int Id = 0x504D; // arbitrary
     bool _registered;
+    public bool IsRegistered => _registered;
     public event Action? Pressed;
 
     public HotkeyManager() => CreateHandle(new CreateParams());
